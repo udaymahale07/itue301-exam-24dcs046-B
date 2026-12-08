@@ -11,6 +11,8 @@ const requestLogger = require('./middleware/requestLogger');
 const notFoundHandler = require('./middleware/notFoundHandler');
 const errorHandler = require('./middleware/errorHandler');
 
+require('./listeners/notificationListener');
+
 const authRoutes = require('./routes/authRoutes');
 const hubRoutes = require('./routes/hubRoutes');
 const parcelRoutes = require('./routes/parcelRoutes');
@@ -18,7 +20,7 @@ const parcelRoutes = require('./routes/parcelRoutes');
 const app = express();
 
 // Middleware pipeline: requestLogger -> express.json() -> routers -> 404 -> errorHandler
-app.use(cors());
+app.use(cors({ exposedHeaders: ['X-Cache'] }));
 app.use(requestLogger);
 app.use(express.json());
 
