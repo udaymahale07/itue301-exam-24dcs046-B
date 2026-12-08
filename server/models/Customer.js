@@ -25,9 +25,7 @@ const customerSchema = new mongoose.Schema(
     },
     phone: {
       type: String,
-      required: [true, 'Phone number is required'],
       trim: true,
-      match: [/^[0-9]{10}$/, 'Phone number must be 10 digits'],
     },
     role: {
       type: String,

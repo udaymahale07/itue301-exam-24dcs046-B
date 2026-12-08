@@ -27,12 +27,12 @@ const parcelSchema = new mongoose.Schema(
       type: Number,
       required: [true, 'Weight in kg is required'],
       min: [0.1, 'Weight must be at least 0.1 kg'],
-      max: [1000, 'Weight cannot exceed 1000 kg'],
+      max: [30, 'Weight cannot exceed 30 kg'],
     },
     serviceType: {
       type: String,
       enum: ['standard', 'express'],
-      required: [true, 'Service type is required'],
+      default: 'standard',
     },
     charge: {
       type: Number,
@@ -50,5 +50,7 @@ const parcelSchema = new mongoose.Schema(
     collection: 'Parcel',
   }
 );
+
+parcelSchema.index({ customerId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('Parcel', parcelSchema);

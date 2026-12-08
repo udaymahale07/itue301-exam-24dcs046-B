@@ -1,4 +1,3 @@
-const crypto = require('crypto');
 const express = require('express');
 const Hub = require('../models/Hub');
 const Parcel = require('../models/Parcel');
@@ -8,7 +7,7 @@ const validateParcel = require('../middleware/validateParcel');
 
 const router = express.Router();
 
-const STATUS_PROGRESSION = ['booked', 'in-transit', 'out-for-delivery', 'delivered'];
+const FLOW = ['booked', 'in-transit', 'out-for-delivery', 'delivered'];
 
 const calculateCharge = (weightKg, serviceType) => {
   const base = 50 + 20 * weightKg;
@@ -16,21 +15,22 @@ const calculateCharge = (weightKg, serviceType) => {
   return Math.round(base * multiplier);
 };
 
-const generateTrackingId = () => `SP-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+const generateTrackingId = () => `SP${Date.now()}${Math.floor(100 + Math.random() * 900)}`;
 
 /**
  * POST /api/v1/parcels
- * Customer only: books a new parcel after validating request body.
+ * Customer only: validates hub existence & operational status, computes charge server-side,
+ * generates unique trackingId, and saves parcel.
  */
 router.post('/', authGuard, authorize('customer'), validateParcel, async (req, res, next) => {
   try {
     const { originHubId, destinationCity, weightKg, serviceType } = req.body;
 
     const hub = await Hub.findById(originHubId);
-    if (!hub) {
-      return res.status(404).json({
+    if (!hub || !hub.isOperational) {
+      return res.status(400).json({
         success: false,
-        message: 'Origin hub not found.',
+        message: 'Origin hub does not exist or is not currently operational.',
       });
     }
 
@@ -60,11 +60,14 @@ router.post('/', authGuard, authorize('customer'), validateParcel, async (req, r
 
 /**
  * GET /api/v1/parcels/my
- * Customer only: lists all parcels belonging to the authenticated customer.
+ * Customer only: lists the logged-in customer's parcels sorted newest first with populated hub info.
  */
 router.get('/my', authGuard, authorize('customer'), async (req, res, next) => {
   try {
-    const parcels = await Parcel.find({ customerId: req.user.id }).sort({ createdAt: -1 });
+    const parcels = await Parcel.find({ customerId: req.user.id })
+      .sort({ createdAt: -1 })
+      .populate('originHubId', 'name city');
+
     return res.status(200).json({
       success: true,
       parcels,
@@ -76,7 +79,7 @@ router.get('/my', authGuard, authorize('customer'), async (req, res, next) => {
 
 /**
  * PATCH /api/v1/parcels/:id/cancel
- * Owner only: cancels a booked parcel (403 if requester is not the owner).
+ * Owner only: cancels a booked parcel (403 if not owner, 400 if status is not 'booked').
  */
 router.patch('/:id/cancel', authGuard, async (req, res, next) => {
   try {
@@ -116,7 +119,7 @@ router.patch('/:id/cancel', authGuard, async (req, res, next) => {
 
 /**
  * PATCH /api/v1/parcels/:id/status
- * Agent only: advances a parcel to the next status in the delivery lifecycle.
+ * Agent only: advances a parcel strictly one step forward along FLOW.
  */
 router.patch('/:id/status', authGuard, authorize('agent'), async (req, res, next) => {
   try {
@@ -128,15 +131,28 @@ router.patch('/:id/status', authGuard, authorize('agent'), async (req, res, next
       });
     }
 
-    const currentIndex = STATUS_PROGRESSION.indexOf(parcel.status);
-    if (currentIndex === -1 || currentIndex >= STATUS_PROGRESSION.length - 1) {
+    const currentIndex = FLOW.indexOf(parcel.status);
+    if (currentIndex === -1 || currentIndex >= FLOW.length - 1) {
       return res.status(400).json({
         success: false,
         message: `Parcel in status '${parcel.status}' cannot be advanced further.`,
       });
     }
 
-    parcel.status = STATUS_PROGRESSION[currentIndex + 1];
+    const requestedStatus = req.body?.status;
+    if (requestedStatus !== undefined) {
+      const nextIndex = FLOW.indexOf(requestedStatus);
+      if (nextIndex !== currentIndex + 1) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid status transition from '${parcel.status}' to '${requestedStatus}'. Must advance to '${FLOW[currentIndex + 1]}'.`,
+        });
+      }
+      parcel.status = requestedStatus;
+    } else {
+      parcel.status = FLOW[currentIndex + 1];
+    }
+
     await parcel.save();
 
     return res.status(200).json({
